@@ -8,7 +8,7 @@ chmod 700 "$XDG_RUNTIME_DIR"
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
 
 # Starting settings for the DAW, never replacing anything the artist has changed.
-[ -d /opt/syncdaw/defaults ] && cp -rn /opt/syncdaw/defaults/. "$HOME/" 2>/dev/null
+[ -d /opt/syncdaw/defaults ] && cp -R --update=none /opt/syncdaw/defaults/. "$HOME/"
 
 keep() { # keep <name> <command...>: run it again whenever it stops
   local name="$1"; shift
@@ -35,11 +35,11 @@ pactl set-default-sink studio
 pactl set-default-source studio_out
 
 keep window-manager openbox --config-file /opt/syncdaw/openbox.xml
-cd "$HOME/SyncDAW/Session"
+cd "$HOME/SyncDAW/Session" || exit 1
 read -r -a DAW < /opt/syncdaw/daw-command
 keep daw "${DAW[@]}"
 
-cd /opt/syncdaw/agent
+cd /opt/syncdaw/agent || exit 1
 FLAGS=(--studio-agent --disable-gpu --autoplay-policy=no-user-gesture-required --enable-features=WebRtcHideLocalIpsWithMdns:disabled)
 # Containers already isolate the studio and don't allow the nested sandbox.
 [ -n "${SYNCDAW_URL:-}" ] && FLAGS+=(--no-sandbox)

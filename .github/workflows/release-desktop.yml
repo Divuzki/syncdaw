@@ -1,0 +1,38 @@
+# Builds the Mac, Windows and Linux apps when you push a tag such as v1.0.0.
+# They arrive as a draft release for you to check and publish. See docs/DESKTOP.md.
+name: Release desktop app
+on:
+  push: { tags: ["v*"] }
+  workflow_dispatch:
+permissions: { contents: write }
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-latest, windows-latest, ubuntu-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    env:
+      # Set this in GitHub: Settings, Secrets and variables, Actions, Variables.
+      SYNCDAW_URL: ${{ vars.SYNCDAW_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: |
+          [ -n "$SYNCDAW_URL" ] || { echo "::error::Set the SYNCDAW_URL variable to your site's address first."; exit 1; }
+      - run: npm ci
+      - name: Use the tag as the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm version "${GITHUB_REF_NAME#v}" -w desktop --no-git-tag-version --allow-same-version
+      - run: npm run release -w desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Without these the apps still build, but people see a warning when they open them.
+          CSC_LINK: ${{ matrix.os == 'macos-latest' && secrets.MAC_CERTIFICATE || matrix.os == 'windows-latest' && secrets.WINDOWS_CERTIFICATE || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.os == 'macos-latest' && secrets.MAC_CERTIFICATE_PASSWORD || matrix.os == 'windows-latest' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

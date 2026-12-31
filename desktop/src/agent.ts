@@ -35,7 +35,7 @@ export async function runAgent() {
   }
   const { serverUrl, token } = config;
   const origin = new URL(serverUrl).origin;
-  const api = createApi(serverUrl, fetch, { authorization: `Bearer ${token}` });
+  const api = createApi(() => serverUrl, fetch, { authorization: `Bearer ${token}` });
   const root = join(homedir(), "SyncDAW");
   const host = new ScreenHost();
   host.install();

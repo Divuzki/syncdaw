@@ -57,7 +57,7 @@ install -m 755 "$HERE/start.sh" /opt/syncdaw/start.sh
 install -m 644 "$HERE/openbox.xml" /opt/syncdaw/openbox.xml
 echo "$RUN" > /opt/syncdaw/daw-command
 echo "$DAW" > /opt/syncdaw/daw
-if [ -d "$HERE/defaults/$DAW" ]; then install -d /opt/syncdaw/defaults && cp -r "$HERE/defaults/$DAW/." /opt/syncdaw/defaults/; fi
+if [ -d "$HERE/defaults/$DAW" ]; then install -d /opt/syncdaw/defaults && cp -R "$HERE/defaults/$DAW/." /opt/syncdaw/defaults/; fi
 
 # On a real machine, systemd starts the studio at boot. Containers run start.sh directly.
 if [ -d /run/systemd/system ]; then

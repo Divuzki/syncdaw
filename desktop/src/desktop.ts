@@ -194,7 +194,7 @@ export async function runDesktop() {
 
   // ── Project folders ─────────────────────────────────────────────────────
   const syncs = new Map<string, FolderSync>();
-  const api = createApi(serverUrl(), (url, init) => session.defaultSession.fetch(url, init as never) as Promise<Response>);
+  const api = createApi(serverUrl, (url, init) => session.defaultSession.fetch(url, init as never) as Promise<Response>);
   const describe = (s: FolderSync, e: SyncEvent = s.status): SyncStatus => ({ ...e, sessionId: s.sessionId, folder: s.folder });
 
   async function startSync(id: string, folder: string) {

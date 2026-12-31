@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DAW="${1:?Which DAW? For example: ./scripts/build-studio.sh lmms}"
-NAME="${NAME:-$(sed -n 's/^NAME=//p' infra/settings.env 2>/dev/null | head -1)}"; NAME="${NAME:-syncdaw}"
+NAME="${NAME:-$(sed -n 's/^NAME=//p' infra/settings.env 2>/dev/null | head -1 || true)}"; NAME="${NAME:-syncdaw}"
 fail() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
 out() { az deployment sub show -n "syncdaw-$NAME" --query "properties.outputs.$1.value" -o tsv; }
@@ -17,7 +17,7 @@ out() { az deployment sub show -n "syncdaw-$NAME" --query "properties.outputs.$1
 case "$DAW" in
   lmms|ardour|reaper|bitwig-studio) OS=Linux; BASE="Canonical:ubuntu-24_04-lts:server:latest"; DISK=64 ;;
   fl-studio|ableton-live|studio-one|cubase|pro-tools) OS=Windows; BASE="MicrosoftWindowsServer:WindowsServer:2022-datacenter-azure-edition:latest"; DISK=128
-    : "${INSTALLER_URL:?Set INSTALLER_URL to a direct link to the DAW\'s installer}" "${AUDIO_DRIVER_URL:?Set AUDIO_DRIVER_URL to a signed virtual audio driver. See docs/STUDIOS.md}" ;;
+    : "${INSTALLER_URL:?Set INSTALLER_URL to a direct link to the installer}" "${AUDIO_DRIVER_URL:?Set AUDIO_DRIVER_URL to a signed virtual audio driver. See docs/STUDIOS.md}" ;;
   logic-pro|garageband) fail "$DAW only runs on a Mac, so it can't be a cloud studio. Artists host it from their own Mac with the desktop app." ;;
   *) fail "SyncDAW doesn't know a DAW called \"$DAW\". They're listed in shared/src/daws.ts." ;;
 esac
@@ -37,10 +37,11 @@ clean() { say "Removing the build machine"; az vm delete -g "$RG" -n "$VM" --yes
 trap clean EXIT
 
 say "1/4  Starting a clean $OS machine"
+AUTH=(); [ $OS = Linux ] && AUTH=(--authentication-type password)
 az vm create -g "$RG" -n "$VM" -l "$LOCATION" --image "$BASE" --size "${BUILD_SIZE:-Standard_D4as_v5}" --os-disk-size-gb "$DISK" --subnet "$SUBNET" --nsg "" \
   --public-ip-address "$VM-ip" --public-ip-sku Standard --security-type TrustedLaunch --enable-secure-boot true --enable-vtpm true \
   --os-disk-delete-option Delete --nic-delete-option Delete --computer-name studio --admin-username builder --admin-password "Aa1!$(openssl rand -hex 16)" \
-  $([ $OS = Linux ] && echo "--authentication-type password") -o none
+  "${AUTH[@]}" -o none
 
 say "2/4  Installing $DAW (10 to 30 minutes)"
 if [ $OS = Linux ]; then

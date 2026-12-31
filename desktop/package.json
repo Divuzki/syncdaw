@@ -23,7 +23,7 @@
   "devDependencies": {
     "@azure/storage-blob": "^12.34.0",
     "@syncdaw/shared": "*",
-    "electron": "^45.8.3",
+    "electron": "45.8.3",
     "electron-builder": "^26.18.0"
   }
 }

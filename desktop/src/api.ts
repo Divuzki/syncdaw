@@ -4,10 +4,10 @@ import type { SyncApi } from "./sync";
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** Talks to the SyncDAW server with whichever sign-in this process has. */
-export function createApi(server: string, doFetch: Fetch, headers: Record<string, string> = {}): SyncApi {
+export function createApi(server: () => string, doFetch: Fetch, headers: Record<string, string> = {}): SyncApi {
   return {
     async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-      const res = await doFetch(`${server}/api${path}`, {
+      const res = await doFetch(`${server()}/api${path}`, {
         method,
         headers: { ...headers, ...(body === undefined ? {} : { "content-type": "application/json" }) },
         body: body === undefined ? undefined : JSON.stringify(body),

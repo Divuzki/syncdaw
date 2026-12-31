@@ -15,7 +15,11 @@ fail() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 command -v az >/dev/null || fail "Install the Azure CLI first (https://aka.ms/azure-cli), or run this in https://shell.azure.com"
 az account show >/dev/null 2>&1 || fail "Sign in first: az login"
 [ -f "$SETTINGS" ] || fail "Copy infra/settings.example.env to $SETTINGS and fill it in."
-set -a; . "./$SETTINGS"; set +a
+case "$SETTINGS" in /*) ;; *) SETTINGS="./$SETTINGS" ;; esac
+set -a
+# shellcheck disable=SC1090
+. "$SETTINGS"
+set +a
 : "${LOCATION:?Set LOCATION in $SETTINGS}" "${ADMIN_EMAILS:?Set ADMIN_EMAILS in $SETTINGS}"
 NAME="${NAME:-syncdaw}"; RG="rg-$NAME"; APP="app-$NAME"
 SUB_NAME="$(az account show --query name -o tsv)"

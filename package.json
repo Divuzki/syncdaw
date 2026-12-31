@@ -4,8 +4,15 @@
   "private": true,
   "type": "module",
   "description": "Make music together, live, in the same DAW",
-  "engines": { "node": ">=22.12" },
-  "workspaces": ["shared", "server", "web", "desktop"],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "web",
+    "desktop"
+  ],
   "scripts": {
     "dev": "concurrently -k -n server,web \"npm run dev -w server\" \"npm run dev -w web\"",
     "build": "npm run build -w web && npm run build -w server && npm run build -w desktop",
@@ -28,5 +35,8 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.79.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@opentelemetry/instrumentation-http": "^0.222.0"
   }
 }
