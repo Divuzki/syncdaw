@@ -51,6 +51,7 @@ const Env = z.object({
 
   ADMIN_EMAILS: list,
   SUPPORT_EMAIL: optional,
+  DOWNLOAD_URL: optional,
   TERMS_URL: optional,
   PRIVACY_URL: optional,
   APPLICATIONINSIGHTS_CONNECTION_STRING: optional,

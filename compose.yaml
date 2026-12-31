@@ -1,0 +1,13 @@
+# The database and file storage SyncDAW needs on your own computer: docker compose up -d
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: syncdaw, POSTGRES_PASSWORD: syncdaw, POSTGRES_DB: syncdaw }
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+  storage:
+    image: mcr.microsoft.com/azure-storage/azurite
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
+    ports: ["10000:10000"]
+    volumes: ["storage:/data"]
+volumes: { db: {}, storage: {} }

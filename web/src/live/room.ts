@@ -52,6 +52,7 @@ export class LiveRoom {
   });
   private timer: ReturnType<typeof setInterval> | undefined;
   private closed = false;
+  private waiting: Array<() => void> | null = null;
   /** When someone last touched the controls here. Only meaningful while hosting. */
   lastInput = 0;
 
@@ -61,7 +62,9 @@ export class LiveRoom {
   ) {
     this.socket = io({ transports: ["websocket"], auth: opts.studioToken ? { studioToken: opts.studioToken } : {}, reconnectionDelayMax: 4000 });
     const s = this.socket;
-    s.on("connect", () => void this.join());
+    s.on("connect", () => {
+      if (this.sessionId) void this.join();
+    });
     s.on("disconnect", (reason) => {
       if (this.closed || this.state.status === "removed") return;
       this.dropPeers();
@@ -71,17 +74,22 @@ export class LiveRoom {
     s.on("connect_error", (err) => {
       if (err.message === "signed_out") this.set({ status: "refused", error: "Your sign-in has expired. Sign in again." });
     });
-    s.on("joined", (p: Participant) => {
-      this.set({ participants: [...this.state.participants.filter((x) => x.id !== p.id), p] });
-      this.addPeer(p, false);
-      this.emit({ type: "joined", who: p });
-    });
-    s.on("left", ({ id }: { id: string }) => {
-      const who = this.person(id);
-      this.removePeer(id);
-      this.set({ participants: this.state.participants.filter((p) => p.id !== id), ...(this.state.controller === id ? { controller: null } : {}) });
-      if (who) this.emit({ type: "left", who });
-    });
+    s.on("joined", (p: Participant) =>
+      this.whenIn(() => {
+        if (this.person(p.id)) return;
+        this.set({ participants: [...this.state.participants, p] });
+        this.addPeer(p);
+        this.emit({ type: "joined", who: p });
+      }),
+    );
+    s.on("left", ({ id }: { id: string }) =>
+      this.whenIn(() => {
+        const who = this.person(id);
+        this.removePeer(id);
+        this.set({ participants: this.state.participants.filter((p) => p.id !== id), ...(this.state.controller === id ? { controller: null } : {}) });
+        if (who) this.emit({ type: "left", who });
+      }),
+    );
     s.on("participant", (p: Participant) => {
       if (p.id === this.state.self?.id) {
         this.set({ self: p });
@@ -89,12 +97,10 @@ export class LiveRoom {
         return;
       }
       this.set({ participants: this.state.participants.map((x) => (x.id === p.id ? p : x)) });
+      this.listen();
       if (p.role === "viewer") this.inject(this.arbiter.drop(p.id));
     });
-    s.on("signal", ({ from, data }: { from: Participant; data: unknown }) => {
-      if (!this.person(from.id)) return;
-      this.peers.get(from.id)?.receive(data);
-    });
+    s.on("signal", ({ from, data }: { from: Participant; data: unknown }) => this.whenIn(() => this.person(from.id) && this.peers.get(from.id)?.receive(data)));
     s.on("cursor", ({ id, x, y }: { id: string; x: number; y: number }) => this.cursors.set(id, { x, y, at: performance.now() }));
     s.on("controller", ({ id }: { id: string | null }) => this.set({ controller: id }));
     s.on("changed", ({ topic }) => this.emit({ type: "changed", topic }));
@@ -135,16 +141,27 @@ export class LiveRoom {
     return res.data as T;
   }
 
+  /** Events can arrive before the answer to "join". They wait until we know who's here. */
+  private whenIn(fn: () => void) {
+    if (this.waiting) this.waiting.push(fn);
+    else fn();
+  }
+
   private async join() {
+    this.waiting = [];
     try {
       const { self, participants, iceServers } = await this.ask<JoinResult>("join", { sessionId: this.sessionId });
       this.ice = iceServers;
       this.dropPeers();
       this.set({ status: "live", error: null, self, participants, daw: null, voices: {} });
-      for (const p of participants) this.addPeer(p, true);
-      if (this.output) await this.ask("hosting", { on: true });
+      for (const p of participants) this.addPeer(p);
+      const missed = this.waiting ?? [];
+      this.waiting = null;
+      missed.forEach((fn) => fn());
+      if (this.output) await this.ask("hosting", { on: true, os: bridge?.platform });
       if (this.mic) this.socket.emit("mic", { on: true });
     } catch (err) {
+      this.waiting = null;
       const e = err as Error & { code?: string };
       if (e.code) {
         this.set({ status: "refused", error: e.message });
@@ -160,22 +177,14 @@ export class LiveRoom {
   }
 
   // ── Peers ───────────────────────────────────────────────────────────────
-  private addPeer(p: Participant, polite: boolean) {
+  private addPeer(p: Participant) {
     this.removePeer(p.id);
     const peer = new Peer(
       p,
-      polite,
+      // Both sides work this out the same way, so exactly one of them makes the offers.
+      this.state.self!.id < p.id,
       this.ice,
       (data) => this.socket.emit("signal", { to: p.id, data }),
-      (kind, stream) => {
-        if (kind === "daw") this.set({ daw: stream });
-        else {
-          const voices = { ...this.state.voices };
-          if (stream) voices[p.id] = stream;
-          else delete voices[p.id];
-          this.set({ voices });
-        }
-      },
       (raw) => {
         if (!this.state.hosting) return;
         const who = this.person(p.id);
@@ -189,8 +198,26 @@ export class LiveRoom {
       },
     );
     this.peers.set(p.id, peer);
-    peer.setStream("daw", this.output);
-    peer.setStream("voice", this.mic);
+    peer.setOutgoing({ daw: this.output, voice: this.mic });
+    this.listen();
+  }
+
+  /** Works out who to watch and hear. The lanes are always open; these flags say which are in use. */
+  private listen() {
+    const { participants, daw: old, voices: had } = this.state;
+    const host = participants.find((p) => p.hosting);
+    const from = host && this.peers.get(host.id);
+    const voices: Record<string, MediaStream> = {};
+    for (const p of participants) {
+      const peer = p.mic && this.peers.get(p.id);
+      if (peer) voices[p.id] = peer.voice;
+    }
+    const sameVoices = Object.keys(voices).length === Object.keys(had).length && Object.entries(voices).every(([k, v]) => had[k] === v);
+    const daw = from?.daw ?? null;
+    if (daw !== old || !sameVoices) this.set({ daw, voices: sameVoices ? had : voices, link: from?.pc.connectionState ?? null });
+  }
+  private share() {
+    for (const p of this.peers.values()) p.setOutgoing({ daw: this.output, voice: this.mic });
   }
   private removePeer(id: string) {
     this.cursors.delete(id);
@@ -199,9 +226,7 @@ export class LiveRoom {
     peer.close();
     this.peers.delete(id);
     this.inject(this.arbiter.drop(id));
-    const voices = { ...this.state.voices };
-    delete voices[id];
-    this.set({ voices, ...(this.person(id)?.hosting ? { daw: null, link: null } : {}) });
+    this.listen();
   }
   private dropPeers() {
     for (const id of [...this.peers.keys()]) this.removePeer(id);
@@ -239,16 +264,16 @@ export class LiveRoom {
       this.stopTracks(this.mic);
       this.mic = null;
     }
-    for (const p of this.peers.values()) p.setStream("voice", this.mic);
+    this.share();
     this.set({ micOn: on });
     this.socket.emit("mic", { on });
   }
 
   async startHosting(stream: MediaStream) {
-    await this.ask("hosting", { on: true });
+    await this.ask("hosting", { on: true, os: bridge?.platform });
     this.output = stream;
     for (const t of stream.getTracks()) t.contentHint = t.kind === "video" ? "detail" : "music";
-    for (const p of this.peers.values()) p.setStream("daw", stream);
+    this.share();
     this.set({ hosting: true });
     stream.getVideoTracks()[0]?.addEventListener("ended", () => void this.stopHosting());
   }
@@ -257,7 +282,7 @@ export class LiveRoom {
     this.stopTracks(this.output);
     this.output = null;
     if (this.state.controller) this.inject(this.arbiter.drop(this.state.controller));
-    for (const p of this.peers.values()) p.setStream("daw", null);
+    this.share();
     this.set({ hosting: false, controller: null });
     this.socket.emit("hosting", { on: false });
     if (bridge?.kind === "desktop") await bridge.host.stop();

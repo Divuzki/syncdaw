@@ -116,6 +116,7 @@ describe("cloud studios", () => {
     const saving = next(st, "save-and-stop");
     await owner.call("POST", `/sessions/${id}/studio/stop`, {});
     await saving;
+    st.emit("studio:saved");
     await until("off", async () => (await studioRow()).state === "off");
     expect(app.fake.machines.size).toBe(0);
     expect((await asStudio.call("GET", `/sessions/${id}/files`)).status).toBe(401);

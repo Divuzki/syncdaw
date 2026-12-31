@@ -9,7 +9,7 @@ import type { Ctx } from "./context";
 import { turnCredentials } from "./crypto";
 import { ApiError } from "./errors";
 import { isUuid } from "./http";
-import { studioAlive, studioReady, touchStudio } from "./studios";
+import { finishStop, studioAlive, studioReady, touchStudio } from "./studios";
 
 export type ChangeTopic = "session" | "files" | "studio";
 
@@ -46,8 +46,9 @@ export function createRealtime(getCtx: () => Ctx, http: HttpServer): { io: Serve
     pingTimeout: 10_000,
     allowRequest: (req, cb) => {
       // Browsers always send Origin on WebSockets; this stops other sites from opening one with our cookie.
+      const { PUBLIC_URL, STUDIO_DOCKER_SERVER_URL } = getCtx().config;
       const origin = req.headers.origin;
-      cb(null, !origin || origin === getCtx().config.PUBLIC_URL || !!req.headers.authorization);
+      cb(null, !origin || origin === PUBLIC_URL || origin === STUDIO_DOCKER_SERVER_URL);
     },
   });
 
@@ -88,16 +89,17 @@ export function createRealtime(getCtx: () => Ctx, http: HttpServer): { io: Serve
     if (who.kind === "studio") who = (await authenticate(ctx, { authorization: `Bearer ${socket.handshake.auth.studioToken}` })) ?? who;
     const { role, session } = await access(ctx.db, sessionId, who, "viewer");
     leave(socket);
-    const people = await everyone(sessionId);
-    if (people.length >= 40) throw new ApiError(409, "session_full", "This session has too many open windows. Close one and try again.");
+    if ((await everyone(sessionId)).length >= 40) throw new ApiError(409, "session_full", "This session has too many open windows. Close one and try again.");
     const self: Participant =
       who.kind === "studio"
         ? { id: socket.id, userId: null, name: "Studio", color: TRACK_COLORS[6], role: "editor", kind: "studio", mic: false, hosting: false }
-        : { id: socket.id, userId: who.user.id, name: who.user.name, color: who.user.color, role, kind: "person", mic: false, hosting: false };
+        : { id: socket.id, userId: who.user.id, name: who.user.name, color: session.color, role, kind: "person", mic: false, hosting: false };
     socket.data.sessionId = sessionId;
     socket.data.self = self;
     await socket.join([room(sessionId), seat(sessionId, socket.id)]);
     socket.to(room(sessionId)).emit("joined", self);
+    // Read the room after entering it, so two people arriving together always see each other.
+    const people = (await everyone(sessionId)).filter((p) => p.id !== socket.id);
     if (who.kind === "user" && session.host === "cloud") await touchStudio(ctx, sessionId);
     const { TURN_SECRET, TURN_URLS } = ctx.config;
     const iceServers = TURN_SECRET && TURN_URLS.length ? [{ urls: TURN_URLS.map((u) => u.replace(/^turns?:/, "stun:").replace(/\?.*$/, "")).slice(0, 1) }, { urls: TURN_URLS, ...turnCredentials(TURN_SECRET, socket.id) }] : [{ urls: "stun:stun.l.google.com:19302" }];
@@ -128,6 +130,8 @@ export function createRealtime(getCtx: () => Ctx, http: HttpServer): { io: Serve
       // The address includes our own session, so a signal can't reach anyone outside it.
       if (sessionId && self) io.to(seat(sessionId, m.to)).emit("signal", { from: self, data: m.data });
     });
+    /** "I'm still here", in answer to the idle warning. */
+    on("here", () => (socket.data.self?.kind === "person" && socket.data.sessionId ? touchStudio(getCtx(), socket.data.sessionId) : undefined));
     on("mic", (a) => update(socket, { mic: !!a?.on }));
     on("hosting", async (a) => {
       const { self, sessionId } = socket.data;
@@ -136,7 +140,7 @@ export function createRealtime(getCtx: () => Ctx, http: HttpServer): { io: Serve
         if (ROLE_RANK[self.role] < ROLE_RANK.editor) throw new ApiError(403, "forbidden", "Listeners can't host. Ask the owner to make you an editor.");
         if ((await everyone(sessionId)).some((p) => p.hosting && p.id !== socket.id)) throw new ApiError(409, "already_hosting", "Someone is already hosting this session.");
       }
-      update(socket, { hosting: !!a?.on });
+      update(socket, { hosting: !!a?.on, os: a?.on && ["mac", "windows", "linux"].includes(a.os) ? a.os : undefined });
       if (who.kind === "studio" && a?.on) await studioReady(getCtx(), who.studioId);
     });
     on("cursor", (a) => {
@@ -154,6 +158,7 @@ export function createRealtime(getCtx: () => Ctx, http: HttpServer): { io: Serve
     on("studio:alive", async (a) => {
       if (who.kind === "studio") await studioAlive(getCtx(), who.studioId, !!a?.active);
     });
+    on("studio:saved", () => (who.kind === "studio" ? finishStop(getCtx(), who.studioId) : undefined));
     on("studio:info", async () => {
       if (who.kind !== "studio") throw new ApiError(403, "forbidden", "Studios only.");
       const s = await getCtx().db.one("SELECT session_id, daw_id FROM studios WHERE id = $1", [who.studioId]);

@@ -73,6 +73,8 @@ CREATE TABLE session_members (
   session_id uuid NOT NULL REFERENCES sessions ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
   role text NOT NULL CHECK (role IN ('owner','editor','viewer')),
+  -- Their own colour if it was free when they joined, otherwise one nobody else here has.
+  color text NOT NULL,
   joined_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (session_id, user_id)
 );

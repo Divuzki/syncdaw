@@ -113,6 +113,8 @@ export interface Participant {
   mic: boolean;
   /** True when this participant is streaming the DAW. */
   hosting: boolean;
+  /** The hosting computer's system, so shortcuts can be translated (Ctrl and Cmd). */
+  os?: "mac" | "windows" | "linux";
 }
 
 export interface IceServer {
@@ -147,6 +149,8 @@ export interface ServerInfo {
   google: boolean;
   billing: boolean;
   studios: boolean;
+  /** Where to get the desktop app. */
+  downloadUrl: string | null;
   supportEmail: string | null;
   termsUrl: string | null;
   privacyUrl: string | null;

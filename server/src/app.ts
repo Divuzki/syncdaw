@@ -21,7 +21,7 @@ export function createApp(ctx: Ctx) {
   // Container Apps adds exactly one proxy hop, so only the last X-Forwarded-For entry is trusted.
   app.set("trust proxy", config.isProd ? 1 : false);
 
-  const storageOrigin = config.STORAGE_ACCOUNT_URL ? new URL(config.STORAGE_ACCOUNT_URL).origin : "http://127.0.0.1:10000 http://localhost:10000";
+  const storage = config.STORAGE_ACCOUNT_URL ?? config.STORAGE_CONNECTION_STRING?.match(/BlobEndpoint=([^;]+)/)?.[1];
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -31,7 +31,7 @@ export function createApp(ctx: Ctx) {
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", "data:", "blob:"],
           mediaSrc: ["'self'", "blob:", "mediastream:"],
-          connectSrc: ["'self'", config.PUBLIC_URL.replace(/^http/, "ws"), ...storageOrigin.split(" ")],
+          connectSrc: ["'self'", config.PUBLIC_URL.replace(/^http/, "ws"), ...(storage ? [new URL(storage).origin] : [])],
           frameAncestors: ["'none'"],
           formAction: ["'self'"],
           upgradeInsecureRequests: config.secureCookies ? [] : null,
@@ -83,7 +83,7 @@ export function createApp(ctx: Ctx) {
   api.use((req, res, next) => void identify(ctx)(req, res, next).catch(next));
   api.use(limiter(ctx, 600));
   api.get("/info", (_req, res) => {
-    const info: ServerInfo = { google: !!config.GOOGLE_CLIENT_ID, billing: !!ctx.billing, studios: !!ctx.studios, supportEmail: config.SUPPORT_EMAIL ?? null, termsUrl: config.TERMS_URL ?? null, privacyUrl: config.PRIVACY_URL ?? null };
+    const info: ServerInfo = { google: !!config.GOOGLE_CLIENT_ID, billing: !!ctx.billing, studios: !!ctx.studios, downloadUrl: config.DOWNLOAD_URL ?? null, supportEmail: config.SUPPORT_EMAIL ?? null, termsUrl: config.TERMS_URL ?? null, privacyUrl: config.PRIVACY_URL ?? null };
     res.json(info);
   });
   api.use("/auth", authRoutes(ctx));

@@ -43,7 +43,6 @@ export interface Bridge {
     /** The person at the controls, so saves carry their name. */
     setActor(userId: string | null): void;
     save(): Promise<void>;
-    saved(): void;
   };
 }
 

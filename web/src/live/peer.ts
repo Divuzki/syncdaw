@@ -1,17 +1,24 @@
 import type { IceServer, Participant } from "@syncdaw/shared";
 import { tuneAudio } from "./sdp";
 
-export type StreamKind = "daw" | "voice";
 interface Signal {
   description?: RTCSessionDescriptionInit;
-  candidate?: RTCIceCandidateInit;
-  streams?: Record<string, StreamKind>;
+  candidate?: RTCIceCandidateInit | null;
+  /** Asks the offering side to rebuild a connection that failed. */
+  restart?: true;
+}
+export interface Outgoing {
+  daw: MediaStream | null;
+  voice: MediaStream | null;
 }
 
 /**
- * One connection to one other person or studio, using "perfect negotiation":
- * either side can change what it sends at any moment, and when both do so at
- * once the polite side gives way.
+ * One connection to one other person or studio.
+ *
+ * One side, always the same one, makes the offers, so the two can never talk
+ * over each other. Three lanes (the DAW's picture, the DAW's sound, a voice)
+ * are opened once, both ways, and left open. Hosting or unmuting only puts a
+ * track into a lane, which takes effect at once and never renegotiates.
  */
 export class Peer {
   readonly pc: RTCPeerConnection;
@@ -19,19 +26,19 @@ export class Peer {
   readonly input: RTCDataChannel;
   /** Unordered, lossy: pointer moves, where only the newest matters. */
   readonly pointer: RTCDataChannel;
-  private making = false;
-  private ignoring = false;
+  /** What arrives from the other side. Silent and dark until they send something. */
+  readonly daw = new MediaStream();
+  readonly voice = new MediaStream();
   private queue: Promise<unknown> = Promise.resolve();
-  private kinds: Record<string, StreamKind> = {};
-  private incoming = new Map<string, MediaStream>();
-  private senders = new Map<StreamKind, { stream: MediaStream; senders: RTCRtpSender[] }>();
+  private early: RTCIceCandidateInit[] = [];
+  private lanes: RTCRtpTransceiver[] = [];
+  private sending: Outgoing = { daw: null, voice: null };
 
   constructor(
     readonly other: Participant,
-    private polite: boolean,
+    private offers: boolean,
     iceServers: IceServer[],
     private send: (data: Signal) => void,
-    private onStream: (kind: StreamKind, stream: MediaStream | null) => void,
     onInput: (raw: unknown) => void,
     onState: (s: RTCPeerConnectionState) => void,
   ) {
@@ -48,46 +55,43 @@ export class Peer {
         }
       };
     pc.onicecandidate = ({ candidate }) => candidate && send({ candidate: candidate.toJSON() });
-    pc.onnegotiationneeded = () => void this.offer();
     pc.onconnectionstatechange = () => {
       onState(pc.connectionState);
-      if (pc.connectionState === "failed") pc.restartIce();
+      if (pc.connectionState !== "failed") return;
+      if (this.offers) pc.restartIce();
+      else send({ restart: true });
     };
-    pc.ontrack = ({ track, streams, receiver }) => {
-      // Play as soon as possible; a smooth but late picture is useless when you're holding a fader.
-      if ("jitterBufferTarget" in receiver) receiver.jitterBufferTarget = track.kind === "video" ? 0 : 20;
-      const stream = streams[0];
-      if (!stream) return;
-      this.incoming.set(stream.id, stream);
-      stream.onremovetrack = () => {
-        if (stream.getTracks().length) return;
-        this.incoming.delete(stream.id);
-        this.onStream(this.kinds[stream.id] ?? "voice", null);
-      };
-      this.announce(stream);
-    };
+    if (offers) {
+      pc.onnegotiationneeded = () => void this.offer();
+      this.open(["video", "audio", "audio"].map((kind) => pc.addTransceiver(kind, { direction: "sendrecv" })));
+    }
   }
 
-  private announce(stream: MediaStream) {
-    const kind = this.kinds[stream.id];
-    if (kind) this.onStream(kind, stream);
-  }
-
-  private myStreams() {
-    return Object.fromEntries([...this.senders].map(([kind, s]) => [s.stream.id, kind]));
+  private open(lanes: RTCRtpTransceiver[]) {
+    this.lanes = lanes;
+    const [video, sound, voice] = lanes;
+    if (!video || !sound || !voice) return;
+    // Grouping picture and sound keeps them in step with each other.
+    const group = new MediaStream();
+    for (const l of [video, sound]) l.sender.setStreams?.(group);
+    this.daw.addTrack(video.receiver.track);
+    this.daw.addTrack(sound.receiver.track);
+    this.voice.addTrack(voice.receiver.track);
+    // Play as soon as possible; a smooth but late picture is useless when you're holding a fader.
+    if ("jitterBufferTarget" in video.receiver) {
+      video.receiver.jitterBufferTarget = 0;
+      sound.receiver.jitterBufferTarget = 20;
+    }
+    void this.fill();
   }
 
   private async offer() {
     try {
-      this.making = true;
       const offer = await this.pc.createOffer();
-      if (this.pc.signalingState !== "stable") return;
       await this.pc.setLocalDescription({ type: "offer", sdp: tuneAudio(offer.sdp ?? "") });
-      this.send({ description: this.pc.localDescription!.toJSON(), streams: this.myStreams() });
+      this.send({ description: this.pc.localDescription!.toJSON() });
     } catch (err) {
       if (this.pc.signalingState !== "closed") console.warn("offer failed", err);
-    } finally {
-      this.making = false;
     }
   }
 
@@ -96,53 +100,58 @@ export class Peer {
     this.queue = this.queue.then(() => this.apply(data as Signal)).catch((err) => this.pc.signalingState !== "closed" && console.warn("signal failed", err));
   }
 
-  private async apply({ description, candidate, streams }: Signal) {
+  private async apply({ description, candidate, restart }: Signal) {
     const { pc } = this;
     if (pc.signalingState === "closed") return;
-    if (description) {
-      const clash = description.type === "offer" && (this.making || pc.signalingState !== "stable");
-      this.ignoring = !this.polite && clash;
-      if (this.ignoring) return;
-      if (streams) this.kinds = streams;
+    if (restart && this.offers) pc.restartIce();
+    if (description && (description.type === "offer") !== this.offers) {
       await pc.setRemoteDescription(description);
-      for (const s of this.incoming.values()) this.announce(s);
       if (description.type === "offer") {
+        if (!this.lanes.length) {
+          const lanes = pc.getTransceivers();
+          for (const l of lanes) l.direction = "sendrecv";
+          this.open(lanes);
+        }
         const answer = await pc.createAnswer();
         await pc.setLocalDescription({ type: "answer", sdp: tuneAudio(answer.sdp ?? "") });
-        this.send({ description: pc.localDescription!.toJSON(), streams: this.myStreams() });
+        this.send({ description: pc.localDescription!.toJSON() });
       }
-    } else if (candidate) {
-      try {
-        await pc.addIceCandidate(candidate);
-      } catch (err) {
-        if (!this.ignoring) throw err;
-      }
+      for (const c of this.early.splice(0)) await pc.addIceCandidate(c);
+      await this.tune();
+    }
+    if (candidate) {
+      if (pc.remoteDescription) await pc.addIceCandidate(candidate).catch((err) => console.warn("candidate refused", err));
+      else this.early.push(candidate);
     }
   }
 
-  setStream(kind: StreamKind, stream: MediaStream | null) {
-    const old = this.senders.get(kind);
-    if (old?.stream === stream) return;
-    old?.senders.forEach((s) => this.pc.removeTrack(s));
-    this.senders.delete(kind);
-    if (!stream) return;
-    const senders = stream.getTracks().map((t) => this.pc.addTrack(t, stream));
-    this.senders.set(kind, { stream, senders });
-    for (const s of senders) void this.tune(s, kind);
+  setOutgoing(out: Outgoing) {
+    this.sending = out;
+    void this.fill();
   }
 
-  private async tune(sender: RTCRtpSender, kind: StreamKind) {
-    const p = sender.getParameters();
-    if (!p.encodings?.length) p.encodings = [{}];
-    const enc = p.encodings[0]!;
-    if (sender.track?.kind === "video") {
-      enc.maxBitrate = 8_000_000;
-      enc.maxFramerate = 60;
-      // Text and knobs must stay sharp; drop frames before pixels.
-      p.degradationPreference = "maintain-resolution";
-    } else enc.maxBitrate = kind === "daw" ? 510_000 : 64_000;
-    enc.networkPriority = enc.priority = kind === "daw" ? "high" : "medium";
-    await sender.setParameters(p).catch(() => {});
+  private async fill() {
+    const { daw, voice } = this.sending;
+    const tracks = [daw?.getVideoTracks()[0], daw?.getAudioTracks()[0], voice?.getAudioTracks()[0]];
+    await Promise.all(this.lanes.map((l, i) => l.sender.replaceTrack(tracks[i] ?? null))).catch((err) => this.pc.signalingState !== "closed" && console.warn("track failed", err));
+    await this.tune();
+  }
+
+  private async tune() {
+    const limits = [8_000_000, 510_000, 64_000];
+    for (const [i, lane] of this.lanes.entries()) {
+      const p = lane.sender.getParameters();
+      const enc = p.encodings?.[0];
+      if (!enc) continue;
+      enc.maxBitrate = limits[i];
+      enc.networkPriority = enc.priority = i < 2 ? "high" : "medium";
+      if (i === 0) {
+        enc.maxFramerate = 60;
+        // Text and knobs must stay sharp; drop frames before pixels.
+        p.degradationPreference = "maintain-resolution";
+      }
+      await lane.sender.setParameters(p).catch(() => {});
+    }
   }
 
   close() {

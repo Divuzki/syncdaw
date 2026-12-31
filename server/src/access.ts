@@ -16,7 +16,7 @@ export async function access(q: Queryable, sessionId: string, who: Principal, ne
     return { session: rows[0], role: "editor", userId: null };
   }
   const { rows } = await q.query(
-    "SELECT s.*, m.role FROM sessions s JOIN session_members m ON m.session_id = s.id AND m.user_id = $2 WHERE s.id = $1 AND s.deleted_at IS NULL",
+    "SELECT s.*, m.role, m.color FROM sessions s JOIN session_members m ON m.session_id = s.id AND m.user_id = $2 WHERE s.id = $1 AND s.deleted_at IS NULL",
     [sessionId, who.user.id],
   );
   const session = rows[0];

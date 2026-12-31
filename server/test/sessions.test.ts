@@ -57,6 +57,14 @@ describe("invites", () => {
     const results = await Promise.all([editor, viewer, stranger].map((p) => p.call("POST", `/invites/${token}/accept`, {})));
     expect(results.map((r) => r.status).sort()).toEqual([200, 200, 409]);
   });
+  it("give everyone in a session a different color", async () => {
+    await app.ctx.db.query("UPDATE users SET color = '#2C7BD1'");
+    const s = (await owner.call("POST", "/sessions", { name: "Colors", dawId: "lmms", host: "own" })).body.id;
+    await app.invite(owner, s, editor, "editor");
+    await app.invite(owner, s, viewer, "viewer");
+    const { members } = (await owner.call("GET", `/sessions/${s}`)).body;
+    expect(new Set(members.map((m: any) => m.color)).size).toBe(3);
+  });
   it("can be sent by email", async () => {
     await owner.call("POST", `/sessions/${id}/invites`, { role: "viewer", email: "friend@example.com" });
     expect(app.mails.at(-1)).toMatchObject({ to: "friend@example.com", subject: expect.stringContaining("Night drive") });

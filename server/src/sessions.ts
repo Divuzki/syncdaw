@@ -1,4 +1,4 @@
-import { type DawOption, DAWS, PLANS, type SessionDetail, type SessionSummary, dawById, planForDaw } from "@syncdaw/shared";
+import { type DawOption, DAWS, PLANS, type SessionDetail, type SessionSummary, TRACK_COLORS, dawById, planForDaw } from "@syncdaw/shared";
 import { Router } from "express";
 import { z } from "zod";
 import { access, audit, record } from "./access";
@@ -14,7 +14,7 @@ const Name = z.string().trim().min(1, "Give the session a name.").max(80, "Keep 
 
 const SUMMARY = `
   SELECT s.*, me.role,
-    (SELECT json_agg(json_build_object('userId', u.id, 'name', u.name, 'color', u.color, 'role', m.role) ORDER BY m.joined_at)
+    (SELECT json_agg(json_build_object('userId', u.id, 'name', u.name, 'color', m.color, 'role', m.role) ORDER BY m.joined_at)
        FROM session_members m JOIN users u ON u.id = m.user_id WHERE m.session_id = s.id) AS members,
     (SELECT state FROM studios st WHERE st.session_id = s.id AND st.deleted_at IS NULL LIMIT 1) AS studio_state,
     (SELECT coalesce(json_agg(x ORDER BY x.at), '[]') FROM (
@@ -81,7 +81,7 @@ export function sessionRoutes(ctx: Ctx): Router {
       const max = PLANS[user.plan].limits.sessions;
       if (rows[0]!.n >= max) throw planLimit(`Your ${PLANS[user.plan].name} plan includes ${max} sessions. Delete one or move to a bigger plan.`);
       const s = await q.query("INSERT INTO sessions (owner_id, name, daw_id, host, license_mode) VALUES ($1,$2,$3,$4,$5) RETURNING id", [user.id, input.name, daw.id, input.host, licenseMode]);
-      await q.query("INSERT INTO session_members (session_id, user_id, role) VALUES ($1,$2,'owner')", [s.rows[0]!.id, user.id]);
+      await q.query("INSERT INTO session_members (session_id, user_id, role, color) VALUES ($1,$2,'owner',$3)", [s.rows[0]!.id, user.id, user.color]);
       await record(q, s.rows[0]!.id, user.id, "session.created", { daw: daw.id });
       return s.rows[0]!.id as string;
     });
@@ -204,11 +204,13 @@ export function sessionRoutes(ctx: Ctx): Router {
       const inv = (await findInvite(q, String(req.params.token))).rows[0];
       if (!inv) throw deadInvite();
       await q.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [inv.session_id]);
-      const members = (await q.query("SELECT user_id FROM session_members WHERE session_id = $1", [inv.session_id])).rows;
+      const members = (await q.query("SELECT user_id, color FROM session_members WHERE session_id = $1", [inv.session_id])).rows;
       if (members.some((m) => m.user_id === user.id)) return inv.session_id as string;
       if (members.length >= (await peopleLimit(q, inv.owner_id)))
         throw conflict("session_full", `This session is full. ${inv.owner_name} can make room or move to a bigger plan.`);
-      await q.query("INSERT INTO session_members (session_id, user_id, role) VALUES ($1,$2,$3)", [inv.session_id, user.id, inv.role]);
+      const taken = new Set(members.map((m) => m.color));
+      const color = taken.has(user.color) ? (TRACK_COLORS.find((c) => !taken.has(c)) ?? user.color) : user.color;
+      await q.query("INSERT INTO session_members (session_id, user_id, role, color) VALUES ($1,$2,$3,$4)", [inv.session_id, user.id, inv.role, color]);
       await q.query("UPDATE invites SET uses = uses + 1 WHERE id = $1", [inv.id]);
       await record(q, inv.session_id, user.id, "member.joined", { role: inv.role });
       return inv.session_id as string;
