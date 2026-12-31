@@ -1,0 +1,29 @@
+{
+  "name": "@syncdaw/desktop",
+  "productName": "SyncDAW",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.cjs",
+  "description": "SyncDAW desktop app and studio agent",
+  "author": "SyncDAW",
+  "homepage": "https://github.com/divuzki/syncdaw",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "npm run build && electron .",
+    "pack:agent": "node build.mjs --agent",
+    "dist": "npm run build && electron-builder --publish never",
+    "release": "npm run build && electron-builder --publish always",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@nut-tree-fork/nut-js": "^4.2.6",
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "@azure/storage-blob": "^12.34.0",
+    "@syncdaw/shared": "*",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  }
+}
