@@ -22,9 +22,10 @@ export async function createServerFrom(config: Config, overrides: Partial<Ctx> =
   if (applied.length) log.info({ applied }, "database updated");
 
   const http = createServer();
-  let ctx!: Ctx;
-  const { io, realtime } = createRealtime(() => ctx, http);
-  ctx = {
+  // Real-time needs the context and the context needs real-time, so the first reaches for the second when it's used.
+  const holder: { ctx?: Ctx } = {};
+  const { io, realtime } = createRealtime(() => holder.ctx!, http);
+  const ctx: Ctx = (holder.ctx = {
     config,
     db,
     log,
@@ -34,7 +35,7 @@ export async function createServerFrom(config: Config, overrides: Partial<Ctx> =
     billing: config.STRIPE_SECRET_KEY ? new Stripe(config.STRIPE_SECRET_KEY) : null,
     realtime,
     ...overrides,
-  };
+  });
   useSharedAdapter(io, ctx);
   await ctx.storage.init();
   http.on("request", createApp(ctx));

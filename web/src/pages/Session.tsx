@@ -246,7 +246,7 @@ function Quiet({ session, onHost, busy }: { session: SessionDetail; onHost: () =
     );
   }
   return (
-    <div className="quiet">
+    <div className="room-idle">
       <div className="quiet-card">{body}</div>
       <SessionArrangement session={session} />
       {move && (

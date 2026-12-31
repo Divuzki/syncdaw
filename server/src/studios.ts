@@ -164,7 +164,7 @@ export async function tendStudios(ctx: Ctx) {
   );
   for (const s of rows) {
     try {
-      if (s.state === "stopping" && s.state_min > 2) await finishStop(ctx, s.id);
+      if (s.state === "stopping" && s.state_min > 1) await finishStop(ctx, s.id);
       else if (s.state === "starting" && s.state_min > 12) await failStudio(ctx, s.id, "The studio took too long to start. Try again.");
       else if (s.state === "ready") {
         if (s.seen_min > 3) await failStudio(ctx, s.id, "We lost contact with the studio, so it was stopped. Your files up to the last save are safe.");

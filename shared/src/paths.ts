@@ -25,7 +25,7 @@ export function isIgnoredFile(path: string): boolean {
     (p) =>
       p.startsWith(".") ||
       p.startsWith("~") ||
-      /^(thumbs\.db|desktop\.ini)$/i.test(p) ||
+      /^(thumbs\.db|desktop\.ini|recover\.mmp)$/i.test(p) ||
       /\.(tmp|temp|part|crdownload|lock|reapeaks|asd)$/i.test(p),
   );
 }

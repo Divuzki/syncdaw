@@ -36,4 +36,5 @@ it("ignores scratch files but keeps music", () => {
   expect(isIgnoredFile("Song.flp")).toBe(false);
   expect(isIgnoredFile("a/.DS_Store")).toBe(true);
   expect(isIgnoredFile("kick.wav.asd")).toBe(true);
+  expect(isIgnoredFile("recover.mmp")).toBe(true);
 });
