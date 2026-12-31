@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<!DOCTYPE lmms-config-file>
+<lmms version="1.2.2" configversion="1">
+  <app configured="1" nanobar="1" nomsgaftersetup="1" openlastproject="0" language="en"/>
+  <mixer audiodev="PulseAudio" mididev="Dummy" framesperaudiobuffer="256" hqaudio="0"/>
+  <paths workingdir="/home/studio/SyncDAW/Session/"/>
+  <ui enableautosave="1" saveinterval="2"/>
+</lmms>

@@ -1,0 +1,41 @@
+#cloud-config
+bootcmd:
+  # Many offices only allow port 443, so the relay answers there too. Runs at every start.
+  - iptables -t nat -C PREROUTING -p tcp --dport 443 -j REDIRECT --to-port 3478 || iptables -t nat -A PREROUTING -p tcp --dport 443 -j REDIRECT --to-port 3478
+package_update: true
+packages: [coturn, iptables]
+write_files:
+  - path: /etc/turnserver.conf
+    permissions: "0640"
+    owner: root:root
+    content: |
+      listening-port=3478
+      external-ip=__PUBLIC_IP__
+      realm=syncdaw
+      fingerprint
+      use-auth-secret
+      static-auth-secret=__SECRET__
+      min-port=49152
+      max-port=65535
+      no-cli
+      no-multicast-peers
+      no-tls
+      no-dtls
+      stale-nonce=600
+      user-quota=24
+      total-quota=1200
+      # A relay must never be a way into the private network behind it.
+      denied-peer-ip=0.0.0.0-0.255.255.255
+      denied-peer-ip=10.0.0.0-10.255.255.255
+      denied-peer-ip=100.64.0.0-100.127.255.255
+      denied-peer-ip=127.0.0.0-127.255.255.255
+      denied-peer-ip=168.63.129.16
+      denied-peer-ip=169.254.0.0-169.254.255.255
+      denied-peer-ip=172.16.0.0-172.31.255.255
+      denied-peer-ip=192.168.0.0-192.168.255.255
+      syslog
+runcmd:
+  - chown root:turnserver /etc/turnserver.conf
+  - sed -i 's/^#\?TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn
+  - systemctl enable coturn
+  - systemctl restart coturn

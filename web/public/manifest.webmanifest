@@ -1,0 +1,1 @@
+{ "name": "SyncDAW", "short_name": "SyncDAW", "start_url": "/", "display": "standalone", "background_color": "#18212a", "theme_color": "#18212a", "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }

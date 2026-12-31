@@ -1,0 +1,30 @@
+appId: com.syncdaw.app
+productName: SyncDAW
+executableName: SyncDAW
+directories: { output: release, buildResources: build }
+files: ["dist/**", "package.json"]
+asarUnpack: ["**/*.node"]
+npmRebuild: false
+protocols: [{ name: SyncDAW, schemes: [syncdaw] }]
+publish: { provider: github, owner: divuzki, repo: syncdaw, releaseType: draft }
+mac:
+  category: public.app-category.music
+  icon: build/icon.png
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  target: [{ target: dmg, arch: [arm64, x64] }, { target: zip, arch: [arm64, x64] }]
+  extendInfo:
+    NSMicrophoneUsageDescription: SyncDAW uses your microphone when you turn it on to talk to people in your session.
+    NSAudioCaptureUsageDescription: SyncDAW shares your DAW's sound with your session while you're hosting.
+    NSScreenCaptureUsageDescription: SyncDAW shares your screen with your session while you're hosting.
+win:
+  icon: build/icon.png
+  target: [{ target: nsis, arch: [x64] }]
+nsis: { oneClick: true, perMachine: false }
+linux:
+  icon: build/icon.png
+  category: AudioVideo
+  target: [AppImage, deb]
+  executableName: syncdaw
+  maintainer: SyncDAW

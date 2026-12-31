@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+[allowlist]
+description = "Azurite's public development key, which is the same for everyone, and made-up test values"
+regexes = ['''Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq''']
+paths = ['''node_modules''', '''package-lock\.json''', '''server/test/''', '''e2e/''']
